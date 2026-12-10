@@ -158,6 +158,7 @@ export default function OrderStatusPage() {
                   amount={moneyCards.refundAmount}
                   active
                   embedded
+                  surfaceBorderColor={surfaceBorderColor}
                 />
               </Box>
             ) : null}
