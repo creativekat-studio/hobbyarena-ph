@@ -52,7 +52,7 @@ import {
   consolidatedPaymentsDiffer,
   productKeyForItem,
 } from "../lib/orderMergeSimulation.js";
-import { isArchivedOrder, isUnseenOrder } from "../lib/ordersStore.jsx";
+import { isArchivedOrder, orderHasUnseenActivity } from "../lib/ordersStore.jsx";
 import { compareOrdersByOrderNo, displayConsolidatedOrderId, withConsolidatedDisplayIds } from "../lib/orderIds.js";
 import { lineItemAmount } from "../lib/orderRevenue.js";
 import { formatOrderTimestamp } from "../lib/orderTimestamps.js";
@@ -1436,7 +1436,7 @@ function MergedSetAccordionRow({
   const theme = useTheme();
   const { customer, email } = customerContactFromOrders(set.orders);
   const sentCount = countMergedEmailsSent(set.orders);
-  const hasUnseenActivity = (set.orders || []).some(isUnseenOrder);
+  const hasUnseenActivity = (set.orders || []).some(orderHasUnseenActivity);
   const summary = useMemo(() => summarizeMergedSet(set.orders), [set.orders]);
   const net = Number(summary.totals?.net) || 0;
   const netSign = net < 0 ? "−" : net > 0 ? "+" : "";

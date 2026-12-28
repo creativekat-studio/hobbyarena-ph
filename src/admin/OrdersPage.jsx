@@ -37,7 +37,7 @@ import {
   orderMatchesKind,
   orderStatusLabel,
 } from "../data/orderWorkflow.js";
-import { isArchivedOrder, isUnseenOrder, useOrders } from "../lib/ordersStore.jsx";
+import { isArchivedOrder, isUnseenOrder, orderHasUnseenActivity, useOrders } from "../lib/ordersStore.jsx";
 import { compareOrdersByOrderNo, displayConsolidatedOrderId } from "../lib/orderIds.js";
 import { buildCostByProductId } from "../lib/orderRevenue.js";
 import { resolveOrderPlacedAt } from "../lib/orderTimestamps.js";
@@ -65,7 +65,7 @@ import {
 import AddOrderDialog from "./AddOrderDialog.jsx";
 import ExportOrdersDialog from "./ExportOrdersDialog.jsx";
 import { MergedOrdersPanel } from "./MergeOrdersGrid.jsx";
-import { evaluateMergeSelection } from "../lib/orderMergeSimulation.js";
+import { evaluateMergeSelection, groupMergedOrderSets } from "../lib/orderMergeSimulation.js";
 import AdminOrderAccordionRow, {
   ORDER_TABLE_MIN_WIDTH,
   orderSummaryGridSx,
@@ -363,14 +363,24 @@ export default function OrdersPage() {
   const queueFilterOptions = useMemo(
     () => QUEUE_FILTERS.map((filter) => {
       if (filter.id === "archived") return filter;
-      const unseen = activeOrders.filter((order) => {
-        if (!isUnseenOrder(order)) return false;
-        if (filter.id === "all") return true;
-        return filter.match?.(order) ?? false;
-      }).length;
+      let unseen = 0;
+      if (onMergedTab) {
+        unseen = groupMergedOrderSets(activeOrders).filter((set) => {
+          const members = set.orders || [];
+          if (!members.some(orderHasUnseenActivity)) return false;
+          if (filter.id === "all") return true;
+          return members.some((order) => filter.match?.(order));
+        }).length;
+      } else {
+        unseen = activeOrders.filter((order) => {
+          if (!isUnseenOrder(order)) return false;
+          if (filter.id === "all") return true;
+          return filter.match?.(order) ?? false;
+        }).length;
+      }
       return unseen > 0 ? { ...filter, count: unseen } : filter;
     }),
-    [activeOrders],
+    [activeOrders, onMergedTab],
   );
 
   const { surfaceBackground } = surfaces;

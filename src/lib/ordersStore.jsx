@@ -173,19 +173,39 @@ export function isArchivedOrder(order) {
   return Boolean(order?.archivedAt);
 }
 
-export function isUnseenOrder(order) {
+export function isConsolidatedOrder(order) {
+  return Boolean(String(order?.mergedSetId || "").trim());
+}
+
+/** Unseen activity on an order, including members of a consolidated set. */
+export function orderHasUnseenActivity(order) {
   if (isArchivedOrder(order)) return false;
   if (order.notificationSeen === true) return false;
   // Customer-initiated updates (balance proof, refund details) explicitly re-flag
   if (order.notificationSeen === false) return true;
-  // Admin already acted on these in a merge — don't keep the new-order alert
-  if (order.mergedSetId) return false;
   // New checkouts awaiting verification (including mixed rollups / legacy without the flag)
   if (migratePaymentStatus(order.payment) === "Pending Verification") return true;
   if (getOrderLineItems(order).some((item) => migratePaymentStatus(item.payment) === "Pending Verification")) {
     return true;
   }
   return false;
+}
+
+/** Individual-order notification. Consolidated members keep the alert on the consolidated order. */
+export function isUnseenOrder(order) {
+  if (isConsolidatedOrder(order)) return false;
+  return orderHasUnseenActivity(order);
+}
+
+export function countUnseenOrderAlerts(orders) {
+  const list = orders || [];
+  const unseenIndividuals = list.filter(isUnseenOrder).length;
+  const unseenSets = new Set();
+  for (const order of list) {
+    if (!isConsolidatedOrder(order) || !orderHasUnseenActivity(order)) continue;
+    unseenSets.add(String(order.mergedSetId).trim());
+  }
+  return unseenIndividuals + unseenSets.size;
 }
 
 function summarizeItems(cartItems) {
@@ -1327,8 +1347,8 @@ export function OrdersProvider({ children }) {
 
     const markAllOrdersSeen = () =>
       setOrders((prev) => {
-        const toPersist = prev.filter(isUnseenOrder);
-        const next = prev.map((o) => (isUnseenOrder(o) ? { ...o, notificationSeen: true } : o));
+        const toPersist = prev.filter(orderHasUnseenActivity);
+        const next = prev.map((o) => (orderHasUnseenActivity(o) ? { ...o, notificationSeen: true } : o));
         toPersist.forEach((order) => persistOrder({ ...order, notificationSeen: true }));
         return next;
       });
@@ -1629,7 +1649,7 @@ export function OrdersProvider({ children }) {
   }, [firebaseEnabled]);
 
   const notificationCount = useMemo(
-    () => orders.filter(isUnseenOrder).length,
+    () => countUnseenOrderAlerts(orders),
     [orders],
   );
 
