@@ -173,6 +173,7 @@ export default function CustomerConsolidatedOrderPage() {
                     amount={netRefund ? Math.abs(settlement.net) : summary.refund}
                     active
                     embedded
+                    surfaceBorderColor={surfaceBorderColor}
                   />
                 ) : null}
               </Stack>

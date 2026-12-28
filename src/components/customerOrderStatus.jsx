@@ -242,7 +242,7 @@ export function OrderLineItem({ order, item, surfaceBorderColor, sourceOrderId =
         {hidePaymentActions ? null : (
           <>
             <CustomerBalanceProofUpload order={order} item={item} surfaceBorderColor={surfaceBorderColor} />
-            {hideRefund ? null : <CustomerRefundDetails order={order} item={item} />}
+            {hideRefund ? null : <CustomerRefundDetails order={order} item={item} surfaceBorderColor={surfaceBorderColor} />}
           </>
         )}
       </Box>
