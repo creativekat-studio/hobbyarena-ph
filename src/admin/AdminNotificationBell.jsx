@@ -19,8 +19,9 @@ import AdminSectionTitle from "../components/AdminSectionTitle.jsx";
 import { BellIcon, BoxIcon, MailIcon } from "../components/icons.jsx";
 import { useGoToOrdersList } from "./ordersListNavigation.js";
 import { isUnseenInquiry, useInquiries } from "../lib/inquiriesStore.jsx";
-import { isUnseenOrder, useOrders } from "../lib/ordersStore.jsx";
-import { sortOrdersByOrderNo } from "../lib/orderIds.js";
+import { isUnseenOrder, orderHasUnseenActivity, useOrders } from "../lib/ordersStore.jsx";
+import { buildLiveMergeWorkbook, groupMergedOrderSets } from "../lib/orderMergeSimulation.js";
+import { displayConsolidatedOrderId, sortOrdersByOrderNo, withConsolidatedDisplayIds } from "../lib/orderIds.js";
 import { formatDateTime, resolveOrderPlacedAt } from "../lib/orderTimestamps.js";
 
 function formatWhen(value) {
@@ -28,6 +29,7 @@ function formatWhen(value) {
 }
 
 function formatOrderWhen(order) {
+  if (!order) return "—";
   const latest = [...(order.trail ?? [])].sort((a, b) => new Date(b.at) - new Date(a.at))[0];
   return formatWhen(latest?.at || resolveOrderPlacedAt(order) || order.createdAt || order.date);
 }
@@ -51,10 +53,34 @@ export default function AdminNotificationBell({ surfaceBorderColor }) {
   const { orders, notificationCount } = useOrders();
   const [anchor, setAnchor] = useState(null);
 
-  const unseenOrders = useMemo(
-    () => sortOrdersByOrderNo(orders.filter(isUnseenOrder)).slice(0, 5),
-    [orders],
-  );
+  const orderAlerts = useMemo(() => {
+    const unseenSets = withConsolidatedDisplayIds(groupMergedOrderSets(orders))
+      .filter((set) => (set.orders || []).some(orderHasUnseenActivity))
+      .map((set) => {
+        const members = set.orders || [];
+        const latestMember = [...members].sort((a, b) => {
+          const aAt = new Date([...(a.trail ?? [])].sort((x, y) => new Date(y.at) - new Date(x.at))[0]?.at || 0);
+          const bAt = new Date([...(b.trail ?? [])].sort((x, y) => new Date(y.at) - new Date(x.at))[0]?.at || 0);
+          return bAt - aAt;
+        })[0];
+        return {
+          kind: "set",
+          id: displayConsolidatedOrderId(set),
+          setId: set.id,
+          customer: set.customer || latestMember?.customer || "—",
+          total: Number(buildLiveMergeWorkbook(members).totals?.newTotal) || 0,
+          order: latestMember,
+        };
+      });
+    const unseenOrders = sortOrdersByOrderNo(orders.filter(isUnseenOrder)).map((order) => ({
+      kind: "order",
+      id: order.id,
+      customer: order.customer,
+      total: order.total,
+      order,
+    }));
+    return [...unseenSets, ...unseenOrders].slice(0, 5);
+  }, [orders]);
 
   const newInquiries = useMemo(
     () => inquiries.filter(isUnseenInquiry).slice(0, 5),
@@ -80,6 +106,13 @@ export default function AdminNotificationBell({ surfaceBorderColor }) {
     setAnchor(null);
     navigate(`/admin/orders/${encodeURIComponent(orderId)}`, {
       state: { backTo: { path: "/admin/orders", label: "orders", ordersView: "individual" } },
+    });
+  }
+
+  function goToConsolidatedSet(setId) {
+    setAnchor(null);
+    navigate(`/admin/orders/consolidated/${encodeURIComponent(setId)}`, {
+      state: { backTo: { path: "/admin/orders", label: "orders", ordersView: "merged" } },
     });
   }
 
@@ -132,24 +165,29 @@ export default function AdminNotificationBell({ surfaceBorderColor }) {
         </Box>
         <Divider />
 
-        <SectionHeader icon={BoxIcon} label="Order alerts" count={unseenOrders.length} />
-        {unseenOrders.length === 0 ? (
+        <SectionHeader icon={BoxIcon} label="Order alerts" count={notificationCount} />
+        {orderAlerts.length === 0 ? (
           <MenuItem disabled sx={{ whiteSpace: "normal", py: 1.5, opacity: 0.7 }}>
             <Typography variant="body2" color="text.secondary">No order alerts.</Typography>
           </MenuItem>
         ) : (
-          unseenOrders.map((order) => {
-            const latest = [...(order.trail ?? [])].sort((a, b) => new Date(b.at) - new Date(a.at))[0];
+          orderAlerts.map((alert) => {
+            const order = alert.order;
+            const latest = [...(order?.trail ?? [])].sort((a, b) => new Date(b.at) - new Date(a.at))[0];
             const hint = latest?.title?.includes("proof") || latest?.title === "Refund details submitted"
               ? latest.title
-              : (order.payment === "Pending Verification" ? "New order — verify payment" : "Customer update");
+              : (order?.payment === "Pending Verification" ? "New order — verify payment" : "Customer update");
             return (
-            <MenuItem key={order.id} onClick={() => goToOrder(order.id)} sx={{ whiteSpace: "normal", alignItems: "flex-start", py: 1.5 }}>
+            <MenuItem
+              key={`${alert.kind}-${alert.id}`}
+              onClick={() => (alert.kind === "set" ? goToConsolidatedSet(alert.id) : goToOrder(alert.id))}
+              sx={{ whiteSpace: "normal", alignItems: "flex-start", py: 1.5 }}
+            >
               <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ minWidth: 0 }}>
                 <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "warning.main", flexShrink: 0, mt: 0.7 }} />
                 <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-                  <Typography sx={{ fontWeight: 700, fontSize: "0.88rem", fontFamily: MONO_FONT }}>{order.id}</Typography>
-                  <Typography sx={{ fontSize: "0.82rem" }}>{order.customer} · {PESO.format(order.total)}</Typography>
+                  <Typography sx={{ fontWeight: 700, fontSize: "0.88rem", fontFamily: MONO_FONT }}>{alert.id}</Typography>
+                  <Typography sx={{ fontSize: "0.82rem" }}>{alert.customer} · {PESO.format(alert.total)}</Typography>
                   <Typography variant="caption" color="text.secondary">{hint} · {formatOrderWhen(order)}</Typography>
                 </Stack>
               </Stack>
